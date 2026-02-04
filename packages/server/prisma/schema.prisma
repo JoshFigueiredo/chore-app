@@ -1,0 +1,172 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id        String   @id @default(uuid())
+  username  String   @unique
+  password  String   // bcrypt hashed
+  name      String
+  email     String?  @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  assignedChores     ChoreAssignment[]
+  completedChores    ChoreCompletion[]
+  createdChores      Chore[]           @relation("ChoreCreator")
+  notifications      Notification[]
+  teamMemberships    TeamMember[]
+
+  @@index([username])
+  @@map("users")
+}
+
+model Team {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  members TeamMember[]
+  chores  Chore[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  id        String   @id @default(uuid())
+  userId    String
+  teamId    String
+  role      String   @default("member") // "admin" or "member"
+  joinedAt  DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, teamId])
+  @@index([userId])
+  @@index([teamId])
+  @@map("team_members")
+}
+
+model Chore {
+  id          String    @id @default(uuid())
+  title       String
+  description String?
+  dueDate     DateTime?
+  dueTime     String?   // Store time separately for flexibility (HH:mm format)
+  priority    String    @default("medium") // "low", "medium", "high"
+  status      String    @default("pending") // "pending", "in_progress", "completed", "cancelled"
+  createdById String
+  teamId      String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Recurring chore fields
+  isRecurring       Boolean            @default(false)
+  recurrencePattern RecurrencePattern?
+  parentChoreId     String?            // For instances generated from recurring template
+  parentChore       Chore?             @relation("RecurringInstances", fields: [parentChoreId], references: [id], onDelete: SetNull)
+  instances         Chore[]            @relation("RecurringInstances")
+
+  // Relations
+  createdBy   User              @relation("ChoreCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  team        Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  assignments ChoreAssignment[]
+  completions ChoreCompletion[]
+  notifications Notification[]
+
+  @@index([dueDate])
+  @@index([status])
+  @@index([createdById])
+  @@index([teamId])
+  @@index([parentChoreId])
+  @@map("chores")
+}
+
+model RecurrencePattern {
+  id        String   @id @default(uuid())
+  choreId   String   @unique
+  frequency String   // "daily", "weekly", "monthly"
+  interval  Int      @default(1) // Every X days/weeks/months
+
+  // Weekly pattern
+  daysOfWeek Int[]    // [0-6] where 0=Sunday, 1=Monday, etc.
+
+  // Monthly pattern
+  dayOfMonth Int?     // 1-31 for monthly recurrence
+
+  // End conditions
+  endDate   DateTime? // When recurrence ends
+  endAfterOccurrences Int? // Stop after N occurrences
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  chore Chore @relation(fields: [choreId], references: [id], onDelete: Cascade)
+
+  @@map("recurrence_patterns")
+}
+
+model ChoreAssignment {
+  id        String   @id @default(uuid())
+  choreId   String
+  userId    String
+  assignedAt DateTime @default(now())
+
+  // Relations
+  chore Chore @relation(fields: [choreId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([choreId, userId])
+  @@index([choreId])
+  @@index([userId])
+  @@map("chore_assignments")
+}
+
+model ChoreCompletion {
+  id          String   @id @default(uuid())
+  choreId     String
+  completedBy String
+  completedAt DateTime @default(now())
+  notes       String?
+
+  // Relations
+  chore Chore @relation(fields: [choreId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [completedBy], references: [id], onDelete: Cascade)
+
+  @@index([choreId])
+  @@index([completedBy])
+  @@index([completedAt])
+  @@map("chore_completions")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  choreId   String?
+  type      String   // "chore_due_soon", "chore_overdue", "chore_assigned", "chore_completed"
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  // Relations
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chore Chore? @relation(fields: [choreId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}

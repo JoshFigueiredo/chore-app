@@ -1,0 +1,48 @@
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+# Install pnpm
+RUN npm install -g pnpm
+
+# Copy package files
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/server/package.json ./packages/server/
+COPY packages/shared/package.json ./packages/shared/
+
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
+# Copy source code
+COPY packages/server ./packages/server
+COPY packages/shared ./packages/shared
+COPY turbo.json ./
+
+# Generate Prisma client
+RUN cd packages/server && pnpm prisma:generate
+
+# Build
+RUN pnpm --filter=shared build
+RUN pnpm --filter=server build
+
+# Production stage
+FROM node:20-alpine
+
+WORKDIR /app
+
+RUN npm install -g pnpm
+
+# Copy built files and dependencies
+COPY --from=builder /app/packages/server/dist ./packages/server/dist
+COPY --from=builder /app/packages/server/prisma ./packages/server/prisma
+COPY --from=builder /app/packages/server/package.json ./packages/server/
+COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder /app/packages/shared/package.json ./packages/shared/
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages/server/node_modules ./packages/server/node_modules
+COPY --from=builder /app/package.json ./
+
+EXPOSE 3000
+
+# Run migrations and start server
+CMD cd packages/server && pnpm prisma:generate && pnpm prisma migrate deploy && node dist/server.js

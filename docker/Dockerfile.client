@@ -1,0 +1,36 @@
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+RUN npm install -g pnpm
+
+# Copy package files
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/client/package.json ./packages/client/
+COPY packages/shared/package.json ./packages/shared/
+COPY turbo.json ./
+
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
+# Copy source code
+COPY packages/client ./packages/client
+COPY packages/shared ./packages/shared
+
+# Set production API URL to use relative path (served via Nginx proxy)
+ENV VITE_API_URL=/api
+
+# Build shared and client
+RUN pnpm --filter=shared build
+RUN pnpm --filter=client build
+
+# Production stage: serve with Nginx
+FROM nginx:alpine
+
+# Copy the built client app
+COPY --from=builder /app/packages/client/dist /usr/share/nginx/html
+
+# Use default nginx config (served by the main nginx proxy)
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]
